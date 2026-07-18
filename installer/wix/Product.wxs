@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Protector MSI (WiX Toolset v4/v5)
+  Build (after staging binaries next to this file or via build.ps1):
+    wix build Product.wxs -o ../dist/Protector-0.1.0.msi -d StagingDir=..\staging
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Protector"
+    Manufacturer="Protector"
+    Version="0.1.0"
+    UpgradeCode="A1B2C3D4-E5F6-7890-ABCD-EF1234567890"
+    Scope="perMachine"
+    Language="1033">
+
+    <MajorUpgrade
+      DowngradeErrorMessage="A newer version of Protector is already installed." />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <Feature Id="Main" Title="Protector" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Protector" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Protector" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="ProtectorGui" Guid="*">
+        <File Id="ProtectorGuiExe" Source="$(var.StagingDir)\protector-gui.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="ProtectorCli" Guid="*">
+        <File Id="ProtectorCliExe" Source="$(var.StagingDir)\protector.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Readme" Guid="*">
+        <File Id="ReadmeFile" Source="$(var.StagingDir)\README.txt" KeyPath="yes" />
+      </Component>
+      <Component Id="License" Guid="*">
+        <File Id="LicenseFile" Source="$(var.StagingDir)\LICENSE.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="*">
+      <Shortcut
+        Id="StartMenuProtector"
+        Name="Protector"
+        Description="Quantum-resistant secret vault"
+        Target="[INSTALLFOLDER]protector-gui.exe"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveAppProgramsFolder" On="uninstall" />
+      <RegistryValue
+        Root="HKCU"
+        Key="Software\Protector"
+        Name="StartMenu"
+        Type="integer"
+        Value="1"
+        KeyPath="yes" />
+    </Component>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="*">
+      <Shortcut
+        Id="DesktopProtector"
+        Name="Protector"
+        Target="[INSTALLFOLDER]protector-gui.exe"
+        WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue
+        Root="HKCU"
+        Key="Software\Protector"
+        Name="Desktop"
+        Type="integer"
+        Value="1"
+        KeyPath="yes" />
+    </Component>
+  </Package>
+</Wix>

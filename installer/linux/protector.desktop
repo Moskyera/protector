@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Protector
+GenericName=Secret Vault
+Comment=Quantum-resistant encrypted secret vault
+Exec=protector-gui
+Icon=protector
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;vault;totp;2fa;crypto;security;
+StartupNotify=true
+MimeType=application/x-protector-vault;

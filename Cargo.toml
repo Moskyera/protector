@@ -1,0 +1,38 @@
+[workspace]
+resolver = "2"
+members = [
+    "protector-core",
+    "protector-cli",
+    "protector-gui",
+]
+default-members = ["protector-cli", "protector-gui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Protector"]
+repository = "https://github.com/protector/protector"
+
+[workspace.dependencies]
+protector-core = { path = "protector-core" }
+aes-gcm = "0.10"
+argon2 = "0.5"
+base64 = "0.22"
+bip39 = "2.1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+eframe = { version = "0.31", default-features = true }
+egui = "0.31"
+hex = "0.4"
+hmac = "0.12"
+rand = "0.8"
+rpassword = "7.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha1 = "0.10"
+sha2 = "0.10"
+thiserror = "2.0"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+zeroize = { version = "1.8", features = ["derive", "zeroize_derive"] }
+arboard = "3.4"

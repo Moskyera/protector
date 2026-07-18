@@ -1,0 +1,15 @@
+/target
+**/*.rs.bk
+*.protector
+*.protector.tmp
+.DS_Store
+.idea/
+.vscode/
+*.swp
+installer/staging/
+installer/dist/
+installer/tools/
+installer/linux/staging/
+installer/linux/dist/
+installer/linux/deb-root/
+*.wixpdb

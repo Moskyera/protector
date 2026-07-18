@@ -1,0 +1,19 @@
+[package]
+name = "protector-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Protector desktop GUI"
+authors.workspace = true
+
+[[bin]]
+name = "protector-gui"
+path = "src/main.rs"
+
+[dependencies]
+protector-core = { workspace = true }
+arboard = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+rfd = "0.15"
+uuid = { workspace = true }
