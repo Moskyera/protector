@@ -4,8 +4,28 @@ members = [
     "protector-core",
     "protector-cli",
     "protector-gui",
+    "protector-sign",
 ]
 default-members = ["protector-cli", "protector-gui"]
+
+[profile.release]
+# `unwind`, NOT `abort`. A panic must run destructors. That is what zeroizes the
+# KEK, the DEK and every decrypted entry. `panic = "abort"` would skip all of it
+# and leave the unlocked vault in memory for a crash dump to pick up.
+panic = "unwind"
+# Arithmetic on attacker-influenced lengths and counts should trap, not wrap.
+overflow-checks = true
+# No symbols in shipped binaries.
+strip = "symbols"
+debug = false
+lto = "thin"
+# One codegen unit: deterministic output, and better optimisation for a binary
+# that is compiled rarely and run constantly.
+#
+# Path remapping (the other half of a reproducible build) is NOT set here:
+# Cargo's `trim-paths` profile option is still unstable as of 1.95, so release
+# builds pass `--remap-path-prefix` via RUSTFLAGS instead. See scripts/release.sh.
+codegen-units = 1
 
 [workspace.package]
 version = "0.1.0"
@@ -15,14 +35,28 @@ authors = ["Protector"]
 repository = "https://github.com/protector/protector"
 
 [workspace.dependencies]
-protector-core = { path = "protector-core" }
+# `version` alongside `path` is not redundant: without it the dependency is a
+# wildcard, which cargo-deny rejects and which would resolve to anything if this
+# crate were ever published.
+protector-core = { path = "protector-core", version = "0.1.0" }
 aes-gcm = "0.10"
-argon2 = "0.5"
+argon2 = { version = "0.5", features = ["zeroize"] }
 base64 = "0.22"
 bip39 = "2.1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4.5", features = ["derive"] }
-eframe = { version = "0.31", default-features = true }
+# `accesskit` is deliberately NOT enabled. It publishes the widget tree to the OS
+# accessibility API, which for this app means revealed secrets and live TOTP codes
+# become readable by any process with UI Automation / AT-SPI access. It also drags
+# zbus, atspi, paste and an old quick-xml into the process that holds the master key.
+# Re-enable with `--features accessibility` on protector-gui if you use a screen
+# reader; see the trade-off note in SECURITY.md.
+eframe = { version = "0.31", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
 egui = "0.31"
 hex = "0.4"
 hmac = "0.12"

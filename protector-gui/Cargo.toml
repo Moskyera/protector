@@ -10,10 +10,29 @@ authors.workspace = true
 name = "protector-gui"
 path = "src/main.rs"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[features]
+default = []
+# Screen-reader support, off by default.
+#
+# The trade-off is real in both directions: with it on, a revealed secret or a
+# live TOTP code is readable by any process that can query the OS accessibility
+# tree; with it off, the app is unusable with a screen reader. Users who need
+# assistive technology should build with this and accept the exposure.
+accessibility = ["eframe/accesskit"]
+
 [dependencies]
 protector-core = { workspace = true }
 arboard = { workspace = true }
 eframe = { workspace = true }
 egui = { workspace = true }
 rfd = "0.15"
+sha2 = { workspace = true }
 uuid = { workspace = true }
+zeroize = { workspace = true }
+raw-window-handle = "0.6.2"

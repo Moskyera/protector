@@ -1,0 +1,11 @@
+# Pinned so that CI, a release build, and anyone reproducing a release all use
+# the exact same compiler. Reproducible builds are meaningless without this:
+# different rustc versions produce different bytes from identical source.
+#
+# Bumping this is a deliberate, reviewable change, and it invalidates the
+# reproducibility of every release built before it, so record the version
+# alongside each release.
+[toolchain]
+channel = "1.95.0"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

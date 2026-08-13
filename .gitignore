@@ -2,6 +2,8 @@
 **/*.rs.bk
 *.protector
 *.protector.tmp
+*.protector.bak
+*.protector.lock
 .DS_Store
 .idea/
 .vscode/
@@ -13,3 +15,8 @@ installer/linux/staging/
 installer/linux/dist/
 installer/linux/deb-root/
 *.wixpdb
+
+# Release signing — the private key must never be committed.
+keys/
+*.key
+!installer/**/*.key
