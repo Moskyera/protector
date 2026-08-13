@@ -63,13 +63,20 @@ pub fn split(secret: &[u8], k: u8, n: u8) -> Result<Vec<Share>> {
     let mut rng = rand::thread_rng();
 
     for (byte_idx, &secret_byte) in secret.iter().enumerate() {
-        // Polynomial: coeffs[0] = secret_byte, random higher coeffs
+        // Polynomial: coeffs[0] = secret_byte, random higher coeffs.
+        // Force leading coefficient nonzero so degree is exactly k-1.
         let mut coeffs = vec![0u8; k as usize];
         coeffs[0] = secret_byte;
         for c in coeffs.iter_mut().skip(1) {
             let mut b = [0u8; 1];
             rng.fill_bytes(&mut b);
             *c = b[0];
+        }
+        let last = k as usize - 1;
+        while coeffs[last] == 0 {
+            let mut b = [0u8; 1];
+            rng.fill_bytes(&mut b);
+            coeffs[last] = b[0];
         }
 
         for share in shares.iter_mut() {
@@ -103,17 +110,17 @@ pub fn combine(shares: &[Share]) -> Result<Vec<u8>> {
     let mut seen = std::collections::HashSet::new();
     for s in shares {
         if !seen.insert(s.id) {
-            return Err(ProtectorError::Shamir(format!("duplicate share id {}", s.id)));
+            return Err(ProtectorError::Shamir(format!(
+                "duplicate share id {}",
+                s.id
+            )));
         }
     }
 
     let mut secret = vec![0u8; len];
-    for byte_idx in 0..len {
-        let points: Vec<(u8, u8)> = shares
-            .iter()
-            .map(|s| (s.id, s.data[byte_idx]))
-            .collect();
-        secret[byte_idx] = interpolate_at_zero(&points)?;
+    for (byte_idx, out) in secret.iter_mut().enumerate() {
+        let points: Vec<(u8, u8)> = shares.iter().map(|s| (s.id, s.data[byte_idx])).collect();
+        *out = interpolate_at_zero(&points)?;
     }
     Ok(secret)
 }
@@ -198,7 +205,8 @@ mod tests {
         let recovered = combine(&shares[0..3]).unwrap();
         assert_eq!(recovered, secret);
 
-        let recovered2 = combine(&[shares[1].clone(), shares[3].clone(), shares[4].clone()]).unwrap();
+        let recovered2 =
+            combine(&[shares[1].clone(), shares[3].clone(), shares[4].clone()]).unwrap();
         assert_eq!(recovered2, secret);
     }
 

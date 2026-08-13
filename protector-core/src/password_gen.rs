@@ -46,7 +46,7 @@ pub fn generate_password(policy: &PasswordPolicy) -> String {
         charset.extend_from_slice(LOWER);
     }
 
-    let len = policy.length.max(8).min(128);
+    let len = policy.length.clamp(8, 128);
     let mut rng = rand::thread_rng();
     let mut out = String::with_capacity(len);
 
@@ -83,26 +83,40 @@ pub fn generate_password(policy: &PasswordPolicy) -> String {
     out
 }
 
-/// Diceware-style passphrase from a small built-in wordlist (offline, no network).
-pub fn generate_passphrase(words: usize, separator: &str) -> String {
-    const WORDLIST: &[&str] = &[
-        "alpha", "anchor", "arctic", "beacon", "binary", "breeze", "canyon", "cipher",
-        "comet", "copper", "crystal", "delta", "ember", "falcon", "forest", "galaxy",
-        "glacier", "harbor", "horizon", "indigo", "iron", "jungle", "kernel", "lagoon",
-        "lunar", "marble", "meadow", "nebula", "nova", "ocean", "orbit", "phoenix",
-        "plasma", "prism", "quantum", "quartz", "radar", "raven", "river", "sable",
-        "shadow", "signal", "solar", "storm", "summit", "tiger", "timber", "vector",
-        "velvet", "vortex", "willow", "xenon", "yellow", "zenith", "zephyr", "aurora",
-        "bastion", "cobalt", "dynamo", "echo", "frost", "granite", "helix", "ion",
-        "jade", "kite", "lotus", "matrix", "nickel", "onyx", "pixel", "quark",
-        "ripple", "sierra", "titan", "umbra", "violet", "wave", "yarn", "zinc",
-    ];
+/// Bits of entropy contributed by each passphrase word: log2(2048) = 11.
+pub const BITS_PER_WORD: f64 = 11.0;
+/// Fewest words accepted: 7 x 11 = 77 bits, just over the `MIN_PASSWORD_BITS` floor.
+pub const MIN_PASSPHRASE_WORDS: usize = 7;
+/// Default word count: 10 x 11 = 110 bits, comfortably past the 100-bit target.
+pub const DEFAULT_PASSPHRASE_WORDS: usize = 10;
+pub const MAX_PASSPHRASE_WORDS: usize = 24;
 
-    let n = words.clamp(4, 12);
+/// Generate a diceware-style passphrase from the BIP39 English wordlist.
+///
+/// The list is 2048 curated words: exactly 11 bits each, unambiguous, and unique
+/// in their first four characters. It already ships in the binary for seed-phrase
+/// support, so this costs no extra dependency and no extra attack surface.
+///
+/// Entropy is `words * 11` bits, *provided the words are chosen uniformly at
+/// random*, which is why there is no "pick your own words" variant here.
+///
+/// Unlike the 80-word list this replaces (~6.3 bits/word, 25 bits at its old
+/// default), the output is suitable as a master password.
+pub fn generate_passphrase(words: usize, separator: &str) -> String {
+    use bip39::Language;
+
+    let list = Language::English.word_list();
+    let n = words.clamp(MIN_PASSPHRASE_WORDS, MAX_PASSPHRASE_WORDS);
     let mut rng = rand::thread_rng();
+
     let mut parts = Vec::with_capacity(n);
     for _ in 0..n {
-        parts.push(WORDLIST[rng.gen_range(0..WORDLIST.len())]);
+        parts.push(list[rng.gen_range(0..list.len())]);
     }
     parts.join(separator)
+}
+
+/// Entropy of a passphrase of `words` words, in bits.
+pub fn passphrase_bits(words: usize) -> f64 {
+    words.clamp(MIN_PASSPHRASE_WORDS, MAX_PASSPHRASE_WORDS) as f64 * BITS_PER_WORD
 }
