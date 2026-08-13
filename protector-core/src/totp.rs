@@ -1,4 +1,4 @@
-//! TOTP / HOTP (RFC 4226 / RFC 6238) — live 6-digit codes from base32 secrets.
+//! TOTP / HOTP (RFC 4226 / RFC 6238): live 6-digit codes from base32 secrets.
 //!
 //! Default algorithm: HMAC-SHA1 (Google Authenticator compatible).
 
@@ -79,7 +79,42 @@ pub fn hotp(key: &[u8], counter: u64, digits: u32) -> Result<u32> {
     Ok(bin_code % 10u32.pow(digits))
 }
 
-/// Decode base32 (RFC 4648), case-insensitive, ignores spaces and padding `=`.
+/// Check that a base32 TOTP seed is usable, before it is stored.
+///
+/// Catches the failure that is otherwise silent and late: a mistyped seed that
+/// still decodes produces a *wrong but plausible* six-digit code, and the user
+/// only finds out when the service rejects it, typically while locked out.
+///
+/// The floor is 80 bits, deliberately **below** RFC 4226's 128-bit requirement.
+/// Google Authenticator, and therefore a large share of the services people
+/// actually enrol: issues 80-bit (16-character) secrets. Enforcing the RFC
+/// number here would reject the most common real secret in existence, so the
+/// check targets what it can honestly catch: a paste that lost characters.
+pub fn validate_totp_secret(secret_base32: &str) -> Result<()> {
+    let key = decode_base32(secret_base32)?;
+    if key.is_empty() {
+        return Err(ProtectorError::Crypto(
+            "Paste the two-factor setup code before saving.".into(),
+        ));
+    }
+    if key.len() < MIN_TOTP_SECRET_BYTES {
+        return Err(ProtectorError::Crypto(
+            "That setup code is too short, so part of it is probably missing. \
+             Copy the whole code and try again."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Shortest TOTP secret accepted: 80 bits, the Google Authenticator default.
+pub const MIN_TOTP_SECRET_BYTES: usize = 10;
+
+/// Decode base32 (RFC 4648), case-insensitive, ignoring spaces and padding `=`.
+///
+/// Rejects a trailing partial group with non-zero bits: that is not a valid
+/// encoding, and accepting it would silently turn a truncated secret into a
+/// working-looking one.
 pub fn decode_base32(input: &str) -> Result<Vec<u8>> {
     const TABLE: [i8; 256] = {
         let mut t = [-1i8; 256];
@@ -108,7 +143,9 @@ pub fn decode_base32(input: &str) -> Result<Vec<u8>> {
         let v = TABLE[b as usize];
         if v < 0 {
             return Err(ProtectorError::Crypto(format!(
-                "invalid base32 character: {:?}",
+                "That setup code contains '{}', which cannot appear in one. \
+                 These codes use only the letters A to Z and the digits 2 to 7. \
+                 Check that you copied the setup code and not the 6-digit code.",
                 b as char
             )));
         }
@@ -121,6 +158,17 @@ pub fn decode_base32(input: &str) -> Result<Vec<u8>> {
         }
     }
 
+    // Leftover bits are padding and must be zero. Non-zero leftovers mean the
+    // input was truncated mid-character, decoding it anyway yields a key that
+    // is wrong in a way nothing downstream can detect.
+    if bits != 0 {
+        return Err(ProtectorError::Crypto(
+            "That setup code looks incomplete, as if the copy stopped partway. \
+             Copy the whole code and try again."
+                .into(),
+        ));
+    }
+
     Ok(out)
 }
 
@@ -130,7 +178,7 @@ mod tests {
 
     #[test]
     fn rfc4226_hotp_sha1() {
-        // RFC 4226 Appendix D — secret "12345678901234567890"
+        // RFC 4226 Appendix D: secret "12345678901234567890"
         let key = b"12345678901234567890";
         assert_eq!(hotp(key, 0, 6).unwrap(), 755224);
         assert_eq!(hotp(key, 1, 6).unwrap(), 287082);
@@ -155,6 +203,33 @@ mod tests {
         // "Hello!" base32
         let decoded = decode_base32("JBSWY3DPEHPK3PXP").unwrap();
         assert!(!decoded.is_empty());
+    }
+
+    #[test]
+    fn base32_rejects_non_zero_trailing_bits() {
+        // 17 chars: a full 16-char group plus one stray character whose bits are
+        // not zero. A classic half-pasted secret.
+        assert!(decode_base32("JBSWY3DPEHPK3PXPB").is_err());
+        // Spaces and padding are still fine.
+        assert!(decode_base32("JBSW Y3DP EHPK 3PXP").is_ok());
+        assert!(decode_base32("JBSWY3DPEHPK3PXP====").is_ok());
+    }
+
+    #[test]
+    fn validate_accepts_real_world_secrets_and_rejects_junk() {
+        // 160-bit RFC 6238 test vector.
+        validate_totp_secret("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").unwrap();
+        // 80-bit Google Authenticator default. The common case, must pass.
+        validate_totp_secret("JBSWY3DPEHPK3PXP").unwrap();
+        // Formatted the way setup pages print it.
+        validate_totp_secret("JBSW Y3DP EHPK 3PXP").unwrap();
+
+        assert!(validate_totp_secret("").is_err());
+        assert!(validate_totp_secret("not base32!").is_err());
+        assert!(
+            validate_totp_secret("JBSWY3DP").is_err(),
+            "40 bits is too short"
+        );
     }
 
     #[test]
