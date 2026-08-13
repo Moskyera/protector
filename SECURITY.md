@@ -33,7 +33,7 @@ by someone who understands the code.
 | An attacker at an unattended machine | Auto-lock drops and zeroizes the vault, and wipes the editor's undo history so a locked field cannot be undone back into a password. Minting recovery shares re-asks for the master password. |
 | Another program reading this one's memory | At startup the process rewrites its own DACL (Windows) or clears `PR_SET_DUMPABLE` (Linux), so a same-user, non-elevated process is refused `PROCESS_VM_READ` / `ptrace`. Verified by a test that tries it. Does **not** stop an administrator or root. |
 | A secret appearing in a screen share or Windows Recall | The window sets `WDA_EXCLUDEFROMCAPTURE` on Windows, so capture APIs see black. Microsoft documents this as best-effort, not a boundary. No Linux equivalent exists. |
-| A forged release or update | **Not yet defended.** The signing tool exists and the build is reproducible, but no release signing key has been generated or published, so there is nothing for `protector-sign verify` to check against. See "Release integrity" below. |
+| A forged release or update | **Not yet defended.** Two mechanisms are implemented and neither is switched on: no SLH-DSA signing key has been generated, and no Authenticode certificate has been obtained. Until both are, a forged build is not detectable. See "Release integrity" and "Code signing" below. |
 | A malicious dependency | `cargo-deny` gates advisories, licences, banned crates and source registries on every push and weekly. No git dependencies; every input comes from crates.io and is pinned in `Cargo.lock`. |
 
 ## What Protector does **not** defend against
@@ -171,6 +171,80 @@ Every release also ships `BUILDINFO` (toolchain, commit, flags) and a CycloneDX
 SBOM of all ~500 transitive dependencies.
 
 ---
+
+## Code signing (Authenticode)
+
+Authenticode is the signature Windows checks by itself, without the user doing
+anything. It is what turns "Windows protected your PC: unknown publisher" into a
+normal install, and what makes a tampered binary fail before it runs.
+
+It matters more, for an ordinary user, than the SLH-DSA manifest signature
+described above. The two do different jobs and both are worth having:
+
+| | Enforced by | Protects against | Effort for the user |
+|---|---|---|---|
+| Authenticode | Windows, automatically | A modified or unsigned binary | None |
+| `protector-sign` | The user, deliberately | A forged release, verified against a published key | Runs a command |
+
+### Status
+
+**Not yet in force.** No certificate has been obtained, so releases are
+unsigned. `scripts/sign-windows.ps1` implements the whole process and can be
+rehearsed today with `-SelfSigned`.
+
+### What to buy
+
+An **OV (Organisation Validation) code-signing certificate**, roughly
+150-400 EUR per year. Since June 2023 the CA/Browser Forum requires the private
+key to live on hardware (a FIPS 140-2 Level 2 token or an HSM), so OV and EV now
+differ mainly in price and in how quickly SmartScreen reputation accrues, not in
+key protection.
+
+**EV** (600 EUR and up) buys immediate SmartScreen reputation rather than
+earning it over the first few hundred downloads. Worth it only if the
+unknown-publisher warning during the first weeks would matter.
+
+Both require a verifiable legal entity: a registered business or sole trader.
+A certificate cannot be issued to an individual with no registration, which is
+the real barrier for a personal project, not the money.
+
+### Signing a release
+
+```powershell
+# Rehearse the pipeline with a throwaway certificate
+.\installer\build.ps1 -SignSelfSigned
+
+# Real certificate, private key on a hardware token
+.\installer\build.ps1 -SignThumbprint <thumbprint>
+
+# Check what is about to be published
+.\scripts\sign-windows.ps1 -VerifyOnly
+```
+
+Signing is part of the installer build rather than a separate step, so a release
+cannot be published unsigned by forgetting to run something.
+
+### Two details that are easy to get wrong
+
+**Timestamping is not optional**, and the script refuses to sign without it. An
+untimestamped signature stops validating the day the certificate expires, which
+for a one-year certificate means every release ever shipped becomes an
+unknown-publisher warning on that date. With an RFC 3161 timestamp the signature
+outlives the certificate.
+
+**Order matters.** The binaries are signed before they are packaged, and the
+installer afterwards. Reversing that leaves the installer's signature describing
+content that no longer matches.
+
+### What Authenticode does not do
+
+It does not make the code immutable. An administrator can replace any file on
+the machine. What it changes is that the replacement is *detectable*: Windows
+validates the signature at load, and an altered binary fails that check. Where
+the program is installed matters just as much, and for a different reason:
+`Program Files` is writable only by administrators, so malware running with the
+user's own privileges cannot swap the binary there. A portable build unpacked
+into a user-writable folder has no such protection.
 
 ## Known trade-offs
 

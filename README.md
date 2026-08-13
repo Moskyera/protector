@@ -313,9 +313,17 @@ a CycloneDX SBOM.
 protector-sign verify --manifest SHA256SUMS --pubkey protector-release.pub
 ```
 
-> **Not yet in force.** No release signing key has been generated or published,
-> so there is currently nothing to verify against and a forged build would not be
-> detected. See [SECURITY.md](SECURITY.md) for what closing this requires.
+> **Not yet in force.** Neither signature is switched on: no SLH-DSA key has been
+> generated and no Authenticode certificate obtained, so a forged build would not
+> be detected. Both are implemented and one command away.
+> See [SECURITY.md](SECURITY.md) for what each costs and closes.
+
+Windows builds are also meant to carry an **Authenticode** signature, which the
+operating system checks by itself. Rehearse the pipeline without buying anything:
+
+```powershell
+.\installer\build.ps1 -SignSelfSigned
+```
 
 That checks the **SLH-DSA-SHA2-128s** (FIPS 205) signature over the manifest and
 then the hash of every file it lists. SLH-DSA is hash-based. Its security rests

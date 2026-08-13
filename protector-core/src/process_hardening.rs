@@ -75,11 +75,22 @@ mod imp {
     //   PROCESS_VM_OPERATION  - changing our page protection
     //   PROCESS_DUP_HANDLE    - stealing our handles
     //   PROCESS_CREATE_THREAD - injecting a thread
-    // Task Manager still needs to see and end the process, hence the first three.
+    //
+    // PROCESS_QUERY_INFORMATION is kept, and that is a deliberate call. Without
+    // it `taskkill /F` and PowerShell's Stop-Process both fail with access
+    // denied, because they open with TERMINATE|QUERY_INFORMATION rather than the
+    // limited variant. A vault the user cannot close when it hangs is a real
+    // problem, and this right does not reopen the one that matters: reading
+    // another process's memory strictly requires PROCESS_VM_READ, which stays
+    // denied. Verified by a test that probes both masks.
     const SYNCHRONIZE: u32 = 0x0010_0000;
+    const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const PROCESS_TERMINATE: u32 = 0x0001;
-    const KEPT_RIGHTS: u32 = SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE;
+    const KEPT_RIGHTS: u32 = SYNCHRONIZE
+        | PROCESS_QUERY_INFORMATION
+        | PROCESS_QUERY_LIMITED_INFORMATION
+        | PROCESS_TERMINATE;
 
     pub(super) fn harden() -> Hardening {
         let user = match crate::win_acl::current_user_sid() {
@@ -204,20 +215,41 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn after_hardening_we_cannot_reopen_ourselves_for_memory_reads() {
+    fn hardening_denies_memory_access_but_still_allows_the_user_to_end_the_process() {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{GetCurrentProcessId, OpenProcess};
 
-        const PROCESS_VM_READ: u32 = 0x0010;
-
         assert!(matches!(harden(), Hardening::Applied(_)));
 
-        // This is the exact call a memory scraper makes.
-        // SAFETY: OpenProcess with our own pid; the handle is closed if returned.
-        let handle = unsafe { OpenProcess(PROCESS_VM_READ, 0, GetCurrentProcessId()) };
-        if !handle.is_null() {
-            unsafe { CloseHandle(handle) };
-            panic!("PROCESS_VM_READ was still granted after hardening");
+        let granted = |mask: u32| -> bool {
+            // SAFETY: OpenProcess against our own pid; any handle is closed.
+            let h = unsafe { OpenProcess(mask, 0, GetCurrentProcessId()) };
+            if h.is_null() {
+                false
+            } else {
+                unsafe { CloseHandle(h) };
+                true
+            }
+        };
+
+        // The whole point: a scraper cannot read or patch us.
+        for (name, mask) in [
+            ("PROCESS_VM_READ", 0x0010u32),
+            ("PROCESS_VM_WRITE", 0x0020),
+            ("PROCESS_VM_OPERATION", 0x0008),
+            ("PROCESS_DUP_HANDLE", 0x0040),
+            ("PROCESS_CREATE_THREAD", 0x0002),
+            ("PROCESS_ALL_ACCESS", 0x001F_0FFF),
+        ] {
+            assert!(!granted(mask), "{name} was still granted after hardening");
         }
+
+        // ...but the user is not locked out of their own task manager. This is
+        // the mask taskkill /F and Stop-Process actually request.
+        assert!(
+            granted(0x0001 | 0x0400),
+            "TERMINATE|QUERY_INFORMATION must stay granted, or a hung vault \
+             cannot be closed"
+        );
     }
 }

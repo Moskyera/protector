@@ -12,7 +12,12 @@
 param(
     [switch]$SkipBuild,
     [switch]$DownloadNsis,
-    [switch]$Msi
+    [switch]$Msi,
+    # Authenticode. Pass one of these and the build signs its own output, so a
+    # release cannot be published unsigned by forgetting a separate step.
+    [string]$SignThumbprint,
+    [string]$SignPfx,
+    [switch]$SignSelfSigned
 )
 
 $ErrorActionPreference = "Stop"
@@ -233,6 +238,28 @@ Write-Host "Installed to $InstallDir"
 Write-Host "Remember: keep your .protector vault file when uninstalling."
 '@
 Set-Content -Path (Join-Path $InstallerDir "install-portable.ps1") -Value $helper -Encoding UTF8
+
+# --- Authenticode ---
+#
+# Signing happens after packaging, and the helper signs the loose binaries as
+# well as the installers, so both the thing the user runs and the thing they
+# download carry a signature.
+$signArgs = @{}
+if ($SignThumbprint)      { $signArgs['Thumbprint'] = $SignThumbprint }
+elseif ($SignPfx)         { $signArgs['PfxPath']    = $SignPfx }
+elseif ($SignSelfSigned)  { $signArgs['SelfSigned'] = $true }
+
+if ($signArgs.Count -gt 0) {
+    Write-Step "Authenticode signing"
+    & (Join-Path $Root "scripts\sign-windows.ps1") @signArgs
+    if ($LASTEXITCODE -ne 0) { throw "signing failed" }
+} else {
+    Write-Step "NOT signed"
+    Write-Host "  These artifacts are unsigned, so Windows will show an unknown-publisher"
+    Write-Host "  warning and a tampered copy is indistinguishable from a genuine one."
+    Write-Host "  Sign with:  .\installer\build.ps1 -SkipBuild -SignThumbprint <thumbprint>"
+    Write-Host "  Rehearse:   .\installer\build.ps1 -SkipBuild -SignSelfSigned"
+}
 
 Write-Step "Done"
 Get-ChildItem $Dist -ErrorAction SilentlyContinue | Format-Table Name, Length, LastWriteTime
