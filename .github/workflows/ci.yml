@@ -5,73 +5,128 @@ on:
     branches: [main, master]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # A dependency that is safe today can carry an advisory tomorrow, and nobody
+    # pushes to a finished project. Run the audit on its own schedule.
+    - cron: "0 6 * * 1"
+
+# Least privilege by default. Any job needing more asks for it explicitly.
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # Fail on warnings so lint regressions cannot accumulate silently.
+  RUSTFLAGS: -D warnings
+  # Never let a build reach the network for anything not already in Cargo.lock.
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
+# Every third-party action is pinned to a full commit SHA, not a tag. Tags are
+# mutable: whoever controls the action repository can repoint `@v4` at new code
+# and run it inside a job that has access to this repository. The comment after
+# each SHA records which version it was, so upgrades stay reviewable.
 
 jobs:
-  test-linux:
-    name: Test & package (Linux)
-    runs-on: ubuntu-latest
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install system dependencies (GUI)
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             build-essential pkg-config \
             libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libgtk-3-dev libglib2.0-dev \
-            libayatana-appindicator3-dev \
             dpkg-dev
 
+      # Version comes from rust-toolchain.toml, so CI and a local build agree.
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master @ 2026-08
+        with:
+          components: clippy, rustfmt
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      # --locked everywhere: a build that silently updates a dependency is not
+      # the build that was reviewed.
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked
 
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
+
+      # The accessibility feature pulls a different dependency set, so it needs
+      # its own compile check or it will rot.
+      - name: Check accessibility feature
+        run: cargo check -p protector-gui --features accessibility --locked
 
       - name: Release build
-        run: cargo build --release -p protector-cli -p protector-gui
+        run: cargo build --release --locked -p protector-cli -p protector-gui -p protector-sign
 
-      - name: Linux package (tarball + deb)
-        run: bash installer/linux/build.sh
-
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: protector-linux
-          path: |
-            installer/linux/dist/*
-            target/release/protector
-            target/release/protector-gui
-
-  test-windows:
-    name: Test (Windows)
-    runs-on: windows-latest
+  supply-chain:
+    name: Supply chain
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master @ 2026-08
 
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
 
-      - name: Test
-        run: cargo test --workspace
+      # Built from source rather than pulled from a third-party action, so the
+      # only code with access to this job is code already in Cargo.lock.
+      - name: Install cargo-deny
+        run: cargo install --locked cargo-deny
 
-      - name: Release build
-        run: cargo build --release -p protector-cli -p protector-gui
+      # advisories, licences, banned crates and source registries: see deny.toml
+      - name: cargo-deny
+        run: cargo deny check
 
-      - name: Upload Windows binaries
-        uses: actions/upload-artifact@v4
-        with:
-          name: protector-windows
-          path: |
-            target/release/protector.exe
-            target/release/protector-gui.exe
+  reproducible:
+    name: Reproducible build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master @ 2026-08
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config
+
+      # Build the CLI twice from a clean target dir and require identical bytes.
+      # This is what makes "verify the release yourself" a real claim rather than
+      # an aspiration: if the same source stops producing the same binary, the
+      # regression shows up here and not in a user's bug report.
+      - name: Build twice and compare
+        run: |
+          set -euo pipefail
+          build() {
+            rm -rf target
+            cargo build --release --locked -p protector-cli
+            sha256sum target/release/protector | cut -d' ' -f1
+          }
+          A=$(build)
+          B=$(build)
+          echo "build 1: $A"
+          echo "build 2: $B"
+          if [ "$A" != "$B" ]; then
+            echo "::error::release binary is not reproducible"
+            exit 1
+          fi

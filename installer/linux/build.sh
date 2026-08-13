@@ -34,7 +34,7 @@ cp -f "$ROOT/installer/LICENSE.txt" "$STAGE/share/doc/protector/LICENSE"
 cp -f "$ROOT/README.md" "$STAGE/share/doc/protector/README.md" 2>/dev/null || true
 
 cat > "$STAGE/share/doc/protector/INSTALL.txt" <<EOF
-Protector ${VERSION} — Linux
+Protector ${VERSION}: Linux
 
 Install (user):
   ./install.sh --user
@@ -110,7 +110,7 @@ if command -v dpkg-deb >/dev/null 2>&1; then
   dpkg-deb --build --root-owner-group "$DEB_ROOT" "$DEB_OUT"
   echo "Created $DEB_OUT"
 else
-  echo "dpkg-deb not found — skipped .deb (tarball still available)"
+  echo "dpkg-deb not found, skipped .deb (tarball still available)"
 fi
 
 echo "==> Done. Artifacts in $DIST"

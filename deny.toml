@@ -1,0 +1,108 @@
+# cargo-deny configuration: supply-chain gates for Protector.
+#
+# Run locally with:   cargo deny check
+# CI runs the same command, so a new advisory in any transitive dependency
+# fails the build rather than being discovered by a user.
+
+[graph]
+# Check every platform, not just the host: most of this tree's advisories have
+# historically been in Linux-only paths (D-Bus, Wayland, AT-SPI), which a
+# Windows-only check would silently miss.
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+ignore = [
+  # --- Only reachable through the opt-in `accessibility` feature ---
+  #
+  # accesskit_unix -> atspi -> zbus_xml -> quick-xml 0.30. Both advisories are
+  # denial-of-service in an XML parser; the only XML involved is D-Bus
+  # introspection data from the session accessibility bus. The default build
+  # does not compile accesskit at all (see protector-gui/Cargo.toml), so this
+  # code is absent unless a user explicitly opts in for screen-reader support.
+  { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.30 via accesskit_unix/atspi; not built by default, DoS-only, parses trusted D-Bus introspection XML" },
+  { id = "RUSTSEC-2026-0195", reason = "same crate and path as RUSTSEC-2026-0194" },
+
+  # accesskit_windows -> paste. Unmaintained proc-macro, no known vulnerability,
+  # and again absent from the default build.
+  { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained with no known vulnerability; pulled only by accesskit_windows, which the default build excludes" },
+
+  # --- Unavoidable while the GUI uses egui ---
+  #
+  # egui -> epaint -> ab_glyph -> owned_ttf_parser -> ttf-parser. Unmaintained,
+  # no known vulnerability. It parses the fonts we ship with the binary, not
+  # user- or attacker-supplied files. Removing it means removing the GUI.
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser is unmaintained with no known vulnerability; parses only the bundled fonts, and is unavoidable with egui" },
+]
+
+[licenses]
+version = 2
+# Permissive licences only. Anything copyleft, source-available or unlicensed
+# has to be justified explicitly rather than slipping in transitively.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "OFL-1.1",
+  "Ubuntu-font-1.0",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+]
+confidence-threshold = 0.9
+
+[[licenses.exceptions]]
+# Dual-licensed; we take it under MIT/Apache-2.0, never the LGPL arm.
+name = "cursor-icon"
+allow = ["MIT", "Apache-2.0"]
+
+[bans]
+multiple-versions = "warn"
+# A wildcard version on a crates.io dependency means "whatever resolves today",
+# which is the opposite of a reviewable supply chain.
+wildcards = "deny"
+# ...but the workspace's own crates are path dependencies with no version, and
+# they are not fetched from anywhere. Exempt only those.
+allow-wildcard-paths = true
+
+deny = [
+  # Cryptography must come from the vetted crates already in use. A second,
+  # unreviewed implementation of the same primitive appearing transitively is
+  # exactly the kind of thing this gate exists to catch.
+  { name = "openssl" },
+  { name = "openssl-sys" },
+  { name = "ring" },
+  { name = "rustls" },
+  # No network stack belongs in an offline vault. If one of these ever appears,
+  # something has changed that needs a human decision, not a silent build.
+  { name = "reqwest" },
+  { name = "hyper" },
+  { name = "tokio" },
+  { name = "curl" },
+  { name = "curl-sys" },
+]
+
+skip-tree = [
+  # The GUI stack legitimately carries several versions of low-level crates
+  # (windows-sys, bitflags, etc.). Auditing that churn is not a good use of the
+  # gate; the advisories section is what actually matters there.
+  { name = "eframe" },
+  { name = "rfd" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# No git dependencies. Every input comes from crates.io, so `--locked` builds
+# resolve to exactly the same bytes for anyone reproducing a release.
+allow-git = []

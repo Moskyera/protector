@@ -1,0 +1,22 @@
+[package]
+name = "protector-sign"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Post-quantum release signing and verification for Protector (SLH-DSA, FIPS 205)"
+authors.workspace = true
+
+[[bin]]
+name = "protector-sign"
+path = "src/main.rs"
+
+[dependencies]
+protector-core = { workspace = true }
+clap = { workspace = true }
+hex = { workspace = true }
+rand_core = "0.10"
+getrandom = "0.3"
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+slh-dsa = { version = "0.2.0-rc.5", features = ["zeroize"] }
+zeroize = { workspace = true }
