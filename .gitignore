@@ -20,3 +20,6 @@ installer/linux/deb-root/
 keys/
 *.key
 !installer/**/*.key
+
+# Release staging produced by scripts/release.sh
+/dist/
